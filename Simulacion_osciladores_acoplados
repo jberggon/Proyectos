@@ -1,0 +1,156 @@
+#Osciladores acoplados
+
+import numpy as np
+import matplotlib.pyplot as plt
+import matplotlib.animation as animation
+from matplotlib import patches as patches
+
+def oscilaciones(m,k,l,l0,vel,t0,tf,dt,fra):
+    '''Función que estudia la dinámica de un sistema formado
+    por n masas ligadas a n+1 muelles ideales.
+    Inputs
+    ------
+    m: Vector con las masas del sistema.
+    k: Vector con las constantes elásticas del sistema.
+    l: Vector con los desplazamientos iniciales de los muelles
+    l0: Vector con las longitudes naturales de los muelles.
+    
+    Returns
+    -------
+    Simulación gráfica de la dinámica de los n osciladores. Se devolverán
+    dos gráficas de la evolución tanto dinámica como energética de las corres-
+    pondientes masas.
+    
+    Raises
+    ------
+    ValueError: La longitud del vector k debe de exceder en la unidad a la
+    longitud del vector m.
+    ValueError: Tiempos o pasos de tiempos negativos.
+    ValueError: Vector de longitudes naturales con un número de elementos distinto
+    al del vector k
+    ValueError: Vectores velocidad y posiciones iniciales con distinto número de elementos
+    que el vector de masas.'''
+
+    n=len(m)
+    cent=np.cumsum(l0[:n])+l
+    check=0
+    for i in range(1,len(cent)):
+        if cent[i]<cent[i-1]:
+            check=1
+            break
+    if len(k)==n+1 and check==0 and dt>0 and tf>t0 and len(vel)==n and len(l)==n:   
+        M=np.diag(m) #Matriz de inercia
+        #Cálculo de la matriz elástica
+        K=np.zeros((n,n))
+        for i in range(0,n):
+            for j in range(0,n):
+                if i==0 and j==0:
+                    K[0,0]=k[0]+k[1]
+                    K[0,1]=-k[1]
+                elif i==n-1 and j==n-1:
+                    K[n-1,n-1]=k[n]+k[n-1]
+                    K[n-1,n-2]=-k[n-1]
+                elif i==j:
+                    K[i,j]=k[i+1]+k[i]
+                    K[i,j-1]=-k[i] 
+                    K[i,j+1]=-k[i+1]
+
+        #Cálculo de autofrecuencias y autovectores
+        w, X = np.linalg.eigh(np.linalg.inv(M) @ K)
+        w=np.sqrt(np.abs(w))
+        for i in range(n):
+            X[:,i]=X[:,i]/(np.sqrt(X[:,i].T@M@X[:,i]))
+        #Dinámica
+        t=np.arange(t0,tf,dt)
+        fig,(ax1,ax2)=plt.subplots(1,2,figsize=(20,15))
+        x=np.zeros((n,len(t)))
+        T=np.zeros((n,len(t)))
+        Uk=np.zeros((n,len(t)))
+
+        #Posiciones iniciales
+        inicio=np.array(l)
+        for i in range(0,n):
+            q=X[:,i].T@M@(inicio)
+            qp=X[:,i].T@M@vel
+            if w[i]==0:
+                C=0
+                phi=np.pi/2
+            else:
+                C=(q**2+qp**2/(w[i]**2))**0.5
+                phi=np.arctan2(-qp,(q*w[i]))
+            for j in range(0,n):
+                x[j,:]+=X[j,i]*C*np.cos(w[i]*t+phi)
+                T[j,:]+=0.5*m[j]*(X[j,i]*C*w[i]*np.sin(w[i]*t+phi))**2
+        Uk=np.zeros_like(T)
+        DL=np.zeros((n+1,len(t)))
+        for i in range(0,n):
+            if i==0:
+                DL[i,:]=x[0,:]
+            elif i==n-1:
+                DL[i+1,:]=-x[i,:]
+            else:
+                DL[i,:]=x[i,:]-x[i-1,:]
+        for i in range(n):
+            Uk[i,:]=0.5*k[i]*DL[i,:]**2+0.5*k[i+1]*DL[i+1,:]**2
+        E=T+Uk
+        for i in range (0,n):
+            ax1.plot(t,x[i,:],label=f'Masa {i+1}')
+            ax2.plot(t,E[i,:],label=f'Energía de la masa {i+1}')
+        ax1.grid(True)
+        ax1.set_xlabel('Tiempo (s)')
+        ax1.set_ylabel('Elongación (m)')
+        ax1.set_title('Simulación de osciladores acoplados')
+        ax1.legend()
+        ax2.grid(True)
+        ax2.set_xlabel('Tiempo (s)')
+        ax2.set_ylabel('Energía (J)')
+        ax2.set_title('Simulación energética de osciladores acoplados')
+        ax2.legend()
+        plt.show()
+        #Conservacion de la energía
+        E_total=np.sum(E,axis=0)
+        fig3,ax4=plt.subplots()
+        ax4.plot(t,abs(E_total-E_total[0]))
+        ax4.set_xlabel('Tiempo (s)')
+        ax4.set_ylabel('Energía (J)')
+        ax4.set_title('Conservación de la energía.')
+        ax4.grid(True)
+        #Vídeo
+        fig2,ax3=plt.subplots()
+        circles=[]
+        for i in range(n):
+            c=patches.Circle((cent[i],0),radius=0.07*np.max(abs(x)),color=np.random.randint(0,1000,size=3)*0.001,label=f'Masa {i+1}')
+            ax3.add_patch(c)
+            circles.append(c)
+        ax3.grid(True)
+        ax3.legend()
+        ax3.set_ylim(-np.max(x),np.max(x))
+        ax3.set_xlim(cent[0]-np.max(x[0,:]),np.max(cent)+np.max(x))
+        ax3.set_title('Simulación')
+        ax3.set_xlabel('Posición (m)')
+        def animate(frames):
+            for i,c in enumerate(circles):
+                c.center=(cent[i]+x[i,frames]-l[i],0)
+            return circles
+        ani=animation.FuncAnimation(fig2,animate,frames=fra,interval=60,blit=True)
+        plt.show()
+        print(x)
+    elif len(k)!=len(m)+1:       
+        raise ValueError('ERROR: La longitud del vector k debe de exceder en la unidad a la longitud del vector m. ')
+    elif check==1:
+        raise ValueError('ERROR: La disposición inicial del sistema es físicamente imposible')
+    else:
+        raise ValueError('Error de otra índole')
+    return w,x
+
+
+m=np.array((0.3,0.6,0.7,0.4,0.2))
+k=np.array((2,1,1,1.5,0.4,1))
+l=np.array((-0.05,0,0.05,0,0.05))
+l0=(0.1,0.1,0.1,0.1,0.1)
+v=np.array((-0.01,0,0.01,-0.01,0.1))
+t0=0
+tf=30
+dt=0.07
+fps=500
+w,v=oscilaciones(m,k,l,l0,v,t0,tf,dt,fps)
